@@ -7,17 +7,32 @@ import (
 	"os"
 	"time"
 
-	"github.com/MyNameIsWhaaat/delayed-notifier/internal/httpapi"
-	"github.com/MyNameIsWhaaat/delayed-notifier/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/httpapi"
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/queue"
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/scheduler"
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/sender"
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/store"
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/worker"
 )
 
 func main() {
+	mode := "api"
+	if len(os.Args) > 1 {
+		mode = os.Args[1]
+	}
+
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		log.Fatal("DATABASE_URL is not set")
 	}
+	rabbitURL := os.Getenv("RABBITMQ_URL")
+	if rabbitURL == "" {
+		log.Fatal("RABBITMQ_URL is not set")
+	}
 
+	// DB
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
@@ -25,27 +40,50 @@ func main() {
 	if err != nil {
 		log.Fatalf("failed to connect to db: %v", err)
 	}
-
 	if err := pool.Ping(ctx); err != nil {
 		log.Fatalf("db ping failed: %v", err)
 	}
-
 	log.Println("database connected")
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"status":"ok"}`))
-	})
+	// Rabbit
+	rb, err := queue.Connect(rabbitURL)
+	if err != nil {
+		log.Fatalf("rabbit connect failed: %v", err)
+	}
+	defer rb.Close()
+	log.Println("rabbit connected")
 
 	st := store.NewPGStore(pool)
-	api := httpapi.New(st)
-	api.Register(mux)
 
-	addr := os.Getenv("HTTP_ADDR")
-	if addr == "" {
-		addr = ":8080"
+	switch mode {
+	case "worker":
+		msgs, err := rb.Consume()
+		if err != nil {
+			log.Fatalf("consume failed: %v", err)
+		}
+		snd := sender.NewLogSender()
+		w := worker.New(st, snd)
+		w.Run(context.Background(), msgs)
+		return
+
+	default:
+		mux := http.NewServeMux()
+		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"status":"ok"}`))
+		})
+
+		api := httpapi.New(st)
+		api.Register(mux)
+
+		sch := scheduler.NewRMQ(st, rb)
+		go sch.Run(context.Background())
+
+		addr := os.Getenv("HTTP_ADDR")
+		if addr == "" {
+			addr = ":8080"
+		}
+		log.Printf("server started at %s", addr)
+		log.Fatal(http.ListenAndServe(addr, mux))
 	}
-	log.Printf("server started at %s", addr)
-	log.Fatal(http.ListenAndServe(addr, mux))
 }

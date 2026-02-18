@@ -61,14 +61,137 @@ func (s *PGStore) Get(ctx context.Context, id string) (domain.Notification, erro
 func (s *PGStore) Cancel(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE notifications
-		SET status = $2, canceled_at = now(), updated_at = now()
+		SET status = 'canceled',
+		    canceled_at = now(),
+		    updated_at = now()
 		WHERE id = $1 AND status IN ('scheduled','processing')
-	`, id, domain.StatusCanceled)
+	`, id)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if tag.RowsAffected() == 1 {
+		return nil
+	}
+
+	_, err = s.Get(ctx, id)
+	if err != nil {
 		return ErrNotFound
 	}
+
 	return nil
+}
+
+func (s *PGStore) PickDueIDs(ctx context.Context, limit int) ([]string, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	rows, err := tx.Query(ctx, `
+		WITH picked AS (
+			SELECT id
+			FROM notifications
+			WHERE status = 'scheduled' AND next_attempt_at <= now()
+			ORDER BY next_attempt_at
+			FOR UPDATE SKIP LOCKED
+			LIMIT $1
+		)
+		UPDATE notifications n
+		SET status = 'processing',
+		    processing_until = now() + interval '30 seconds',
+		    updated_at = now()
+		FROM picked
+		WHERE n.id = picked.id
+		RETURNING n.id::text
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return ids, nil
+}
+
+func (s *PGStore) BackToScheduled(ctx context.Context, id string, lastErr string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE notifications
+		SET status='scheduled',
+		    next_attempt_at = now() + interval '5 seconds',
+		    last_error = $2,
+		    updated_at = now()
+		WHERE id=$1
+	`, id, lastErr)
+	return err
+}
+
+func (s *PGStore) MarkSent(ctx context.Context, id string) error {
+	_, err := s.pool.Exec(ctx, `
+		UPDATE notifications
+		SET status='sent', sent_at=now(), updated_at=now(), processing_until=NULL
+		WHERE id=$1 AND status='processing' AND canceled_at IS NULL
+	`, id)
+	return err
+}
+
+func (s *PGStore) ScheduleRetry(ctx context.Context, id string, attempts int, nextAttemptAt time.Time, lastErr string, maxAttempts int) error {
+	if attempts >= maxAttempts {
+		_, err := s.pool.Exec(ctx, `
+			UPDATE notifications
+			SET status = 'failed', attempts = $2, last_error = $3, updated_at = now()
+			WHERE id = $1
+		`, id, attempts, lastErr)
+		return err
+	}
+
+	_, err := s.pool.Exec(ctx, `
+		UPDATE notifications
+		SET status = 'scheduled',
+		    attempts = $2,
+		    next_attempt_at = $3,
+		    last_error = $4,
+		    updated_at = now()
+		WHERE id = $1
+	`, id, attempts, nextAttemptAt, lastErr)
+	return err
+}
+
+func (s *PGStore) RequeueExpiredProcessing(ctx context.Context, limit int) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		WITH stuck AS (
+			SELECT id
+			FROM notifications
+			WHERE status='processing'
+			  AND processing_until IS NOT NULL
+			  AND processing_until <= now()
+			ORDER BY processing_until
+			LIMIT $1
+		)
+		UPDATE notifications n
+		SET status='scheduled',
+		    next_attempt_at = now() + interval '30 seconds',
+		    processing_until = NULL,
+		    updated_at = now()
+		FROM stuck
+		WHERE n.id = stuck.id
+	`, limit)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }

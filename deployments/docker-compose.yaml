@@ -1,4 +1,4 @@
-version: "3.9"
+
 
 services:
   postgres:
@@ -39,6 +39,21 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    command: ["worker"]
+    environment:
+      DATABASE_URL: "postgres://notifier:notifier@postgres:5432/notifier?sslmode=disable"
+      RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_started
     restart: unless-stopped
 
 volumes:
