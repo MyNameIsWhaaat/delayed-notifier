@@ -7,6 +7,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/httpapi"
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/store"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -35,6 +37,10 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"status":"ok"}`))
 	})
+
+	st := store.NewPGStore(pool)
+	api := httpapi.New(st)
+	api.Register(mux)
 
 	addr := os.Getenv("HTTP_ADDR")
 	if addr == "" {
