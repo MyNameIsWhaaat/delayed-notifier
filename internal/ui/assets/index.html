@@ -3,158 +3,526 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>DelayedNotifier UI</title>
+  <title>DelayedNotifier · панель управления</title>
   <style>
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 24px; }
-    .row { display: flex; gap: 16px; flex-wrap: wrap; }
-    label { display:block; font-size: 12px; opacity: .8; margin-bottom: 6px; }
-    input, select, textarea { width: 260px; padding: 8px; }
-    textarea { width: 420px; height: 80px; }
-    button { padding: 10px 14px; cursor: pointer; }
-    table { width:100%; border-collapse: collapse; margin-top: 16px; }
-    th, td { border-bottom: 1px solid #eee; padding: 8px; font-size: 13px; vertical-align: top; }
-    th { text-align: left; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-    .muted { opacity: .7; }
-    .ok { color: #0a7; }
-    .bad { color: #c33; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: #f6f8fa;
+      color: #1e293b;
+      line-height: 1.5;
+      padding: 32px 24px;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+    }
+
+    /* Карточки */
+    .card {
+      background: white;
+      border-radius: 20px;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.05), 0 1px 3px rgba(0,0,0,0.03);
+      padding: 28px 32px;
+      margin-bottom: 28px;
+      border: 1px solid rgba(226, 232, 240, 0.6);
+      transition: box-shadow 0.2s;
+    }
+
+    .card:hover {
+      box-shadow: 0 12px 40px rgba(0,0,0,0.08);
+    }
+
+    h2 {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      background: linear-gradient(135deg, #2563eb, #0f2b5e);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      margin-bottom: 6px;
+    }
+
+    .subhead {
+      font-size: 15px;
+      color: #64748b;
+      margin-bottom: 28px;
+      border-left: 4px solid #2563eb;
+      padding-left: 18px;
+      background: #f8fafc;
+      border-radius: 0 8px 8px 0;
+      line-height: 1.4;
+    }
+
+    h3 {
+      font-size: 18px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-bottom: 22px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    h3::before {
+      content: '';
+      display: inline-block;
+      width: 6px;
+      height: 24px;
+      background: #2563eb;
+      border-radius: 20px;
+    }
+
+    /* Сетка формы */
+    .form-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px 32px;
+      align-items: flex-end;
+    }
+
+    .form-group {
+      min-width: 200px;
+      flex: 1 1 180px;
+    }
+
+    .form-group.wide {
+      flex: 2 1 340px;
+    }
+
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+      color: #475569;
+      margin-bottom: 8px;
+    }
+
+    input, select, textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border: 2px solid #e2e8f0;
+      border-radius: 16px;
+      font-size: 15px;
+      font-family: inherit;
+      background: white;
+      transition: 0.2s;
+      outline: none;
+      color: #1e293b;
+    }
+
+    input:hover, select:hover, textarea:hover {
+      border-color: #cbd5e1;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 84px;
+    }
+
+    /* Чекбокс styled */
+    .checkbox-wrapper {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-top: 22px;
+    }
+
+    .checkbox-wrapper input[type="checkbox"] {
+      width: 20px;
+      height: 20px;
+      accent-color: #2563eb;
+      border-radius: 6px;
+    }
+
+    .checkbox-wrapper label {
+      margin: 0;
+      text-transform: none;
+      font-weight: 500;
+      color: #334155;
+    }
+
+    /* Кнопки */
+    .button-row {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+
+    button {
+      background: #2563eb;
+      color: white;
+      border: none;
+      padding: 14px 32px;
+      border-radius: 40px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+      border: 1px solid rgba(255,255,255,0.1);
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+      transform: translateY(-2px);
+      box-shadow: 0 12px 24px rgba(37, 99, 235, 0.4);
+    }
+
+    button:active {
+      transform: translateY(1px);
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+    }
+
+    button.secondary {
+      background: white;
+      color: #1e293b;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+      border: 1px solid #e2e8f0;
+    }
+
+    button.secondary:hover {
+      background: #f8fafc;
+      border-color: #2563eb;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.06);
+    }
+
+    .status-msg {
+      background: #f1f5f9;
+      padding: 10px 22px;
+      border-radius: 40px;
+      font-size: 14px;
+      font-weight: 500;
+      color: #334155;
+      border: 1px solid #e2e8f0;
+    }
+
+    /* Таблица */
+    .table-wrapper {
+      overflow-x: auto;
+      border-radius: 20px;
+      border: 1px solid #e9eef2;
+      background: white;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.02);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+      min-width: 1000px;
+    }
+
+    th {
+      text-align: left;
+      padding: 18px 16px;
+      background: #f8fafc;
+      font-weight: 600;
+      color: #334155;
+      border-bottom: 2px solid #e2e8f0;
+      white-space: nowrap;
+    }
+
+    td {
+      padding: 16px;
+      border-bottom: 1px solid #edf2f7;
+      vertical-align: top;
+      color: #1e293b;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    tr:hover td {
+      background: #fafcff;
+    }
+
+    code {
+      font-family: 'JetBrains Mono', 'SF Mono', ui-monospace, monospace;
+      font-size: 13px;
+      background: #f1f5f9;
+      padding: 4px 8px;
+      border-radius: 12px;
+      color: #0f172a;
+      border: 1px solid #e2e8f0;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: 40px;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    .badge.sent {
+      background: #dff9e6;
+      color: #0a5a3a;
+      border: 1px solid #b2e6cc;
+    }
+
+    .badge.pending {
+      background: #fff9db;
+      color: #8e6b1f;
+      border: 1px solid #ffe28f;
+    }
+
+    .badge.failed {
+      background: #ffe8e8;
+      color: #b91c1c;
+      border: 1px solid #ffb3b3;
+    }
+
+    .badge.processing {
+      background: #e0f2fe;
+      color: #0369a1;
+      border: 1px solid #b8e1ff;
+    }
+
+    .recipient-line {
+      margin-top: 4px;
+      font-size: 12px;
+      color: #64748b;
+      word-break: break-word;
+    }
+
+    .muted {
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    .auto-refresh {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: #475569;
+    }
+
+    .auto-refresh .dot {
+      width: 10px;
+      height: 10px;
+      background: #22c55e;
+      border-radius: 50%;
+      display: inline-block;
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.6; transform: scale(1.1); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    .error-cell {
+      max-width: 260px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #b45353;
+    }
   </style>
 </head>
 <body>
-  <h2>DelayedNotifier</h2>
-  <div class="muted">Создание уведомления + просмотр последних</div>
+  <div class="container">
+    <div class="card" style="padding-bottom: 20px;">
+      <h2>DelayedNotifier</h2>
+      <div class="subhead">Планируйте отправку сообщений — Telegram, Email, лог</div>
 
-  <h3>Создать уведомление</h3>
-  <form id="form">
-    <div class="row">
-      <div>
-        <label>Channel</label>
-        <select id="channel">
-            <option value="log">log</option>
-            <option value="email">email</option>
-            <option value="telegram">telegram</option>
-        </select>
-      </div>
-      <div>
-        <label>Recipient</label>
-        <input id="recipient" value="user1" />
-      </div>
-      <div>
-        <label>Send at (local)</label>
-        <input id="sendAt" type="datetime-local" />
-      </div>
-    </div>
+      <h3 style="margin-top: 8px;">✍️ Создать уведомление</h3>
+      <form id="form">
+        <div class="form-grid">
+          <div class="form-group">
+            <label>Канал</label>
+            <select id="channel">
+              <option value="log">📋 Лог (console)</option>
+              <option value="email">✉️ Email</option>
+              <option value="telegram">📱 Telegram</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Получатель</label>
+            <input id="recipient" value="user@example.com" placeholder="email / chat_id / имя" />
+          </div>
+          <div class="form-group">
+            <label>Отправить в</label>
+            <input id="sendAt" type="datetime-local" />
+          </div>
+          <div class="form-group wide">
+            <label>Текст сообщения</label>
+            <input id="text" value="Привет, мир!" placeholder="Текст уведомления" />
+          </div>
+        </div>
 
-    <div class="row" style="margin-top:12px;">
-      <div>
-        <label>Text</label>
-        <input id="text" value="hello" />
-      </div>
-      <div style="padding-top:22px;">
-        <label style="display:flex;align-items:center;gap:8px;">
+        <div class="checkbox-wrapper">
           <input id="fail" type="checkbox" />
-          fail=true (тест retry)
-        </label>
+          <label for="fail">🔁 Имитировать ошибку (тест повторных попыток)</label>
+        </div>
+
+        <div class="button-row">
+          <button type="submit" id="submitBtn">
+            <span>➕</span> Запланировать
+          </button>
+          <span id="msg" class="status-msg">✨ Готов к работе</span>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 22px;">
+        <h3 style="margin-bottom: 0;">📋 Последние уведомления</h3>
+        <div style="display: flex; gap: 16px; align-items: center;">
+          <div class="auto-refresh">
+            <span class="dot"></span>
+            <span class="muted">авто 2с</span>
+          </div>
+          <button id="refresh" class="secondary" type="button">
+            <span>🔄</span> Обновить
+          </button>
+        </div>
+      </div>
+
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Статус</th>
+              <th>Канал / Получатель</th>
+              <th>Отправить / След. попытка</th>
+              <th>Попытки</th>
+              <th>Последняя ошибка</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
       </div>
     </div>
-
-    <div style="margin-top:12px;">
-      <button type="submit">POST /notify</button>
-      <span id="msg" class="muted"></span>
-    </div>
-  </form>
-
-  <h3 style="margin-top:24px;">Последние уведомления</h3>
-  <div class="row">
-    <button id="refresh" type="button">Обновить</button>
-    <span class="muted">Автообновление каждые 2 секунды</span>
   </div>
 
-  <table>
-    <thead>
-      <tr>
-        <th>ID</th>
-        <th>Status</th>
-        <th>Channel / Recipient</th>
-        <th>Send at / Next attempt</th>
-        <th>Attempts</th>
-        <th>Last error</th>
-      </tr>
-    </thead>
-    <tbody id="tbody"></tbody>
-  </table>
+  <script>
+    function isoFromLocalDatetime(v) {
+      if (!v) return null;
+      const d = new Date(v);
+      return d.toISOString();
+    }
 
-<script>
-function isoFromLocalDatetime(v) {
-  // v = "2026-02-19T13:00"
-  // -> ISO UTC
-  if (!v) return null;
-  const d = new Date(v);
-  return d.toISOString();
-}
+    function esc(s) {
+      return String(s ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    }
 
-function esc(s) {
-  return String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-}
+    function getBadgeClass(status) {
+      switch(status) {
+        case 'sent': return 'sent';
+        case 'pending': return 'pending';
+        case 'failed': return 'failed';
+        case 'processing': return 'processing';
+        default: return 'pending';
+      }
+    }
 
-async function refresh() {
-  const res = await fetch("/notify?limit=50");
-  const items = await res.json();
+    async function refresh() {
+      try {
+        const res = await fetch('/notify?limit=50');
+        if (!res.ok) return;
+        const items = await res.json();
 
-  const tbody = document.getElementById("tbody");
-  tbody.innerHTML = "";
+        const tbody = document.getElementById('tbody');
+        tbody.innerHTML = '';
 
-  for (const n of items) {
-    const tr = document.createElement("tr");
-    const statusClass = (n.status === "sent") ? "ok" : (n.status === "failed") ? "bad" : "";
-    tr.innerHTML = `
-      <td><code>${esc(n.id)}</code></td>
-      <td class="${statusClass}">${esc(n.status)}</td>
-      <td>${esc(n.channel)}<div class="muted">${esc(n.recipient)}</div></td>
-      <td>
-        <div>${esc(n.send_at)}</div>
-        <div class="muted">${esc(n.next_attempt_at)}</div>
-      </td>
-      <td>${esc(n.attempts)}</td>
-      <td class="muted">${esc(n.last_error)}</td>
-    `;
-    tbody.appendChild(tr);
-  }
-}
+        for (const n of items) {
+          const tr = document.createElement('tr');
+          const statusClass = getBadgeClass(n.status);
+          const sendAt = n.send_at ? new Date(n.send_at).toLocaleString('ru') : '—';
+          const nextAttempt = n.next_attempt_at ? new Date(n.next_attempt_at).toLocaleString('ru') : '—';
+          
+          tr.innerHTML = `
+            <td><code>${esc(n.id).slice(0, 8)}…</code></td>
+            <td><span class="badge ${statusClass}">${esc(n.status)}</span></td>
+            <td>
+              <strong>${esc(n.channel)}</strong>
+              <div class="recipient-line">${esc(n.recipient)}</div>
+            </td>
+            <td>
+              <div>${esc(sendAt)}</div>
+              <div class="muted" style="font-size:11px;">↪ ${esc(nextAttempt)}</div>
+            </td>
+            <td>${esc(n.attempts)}</td>
+            <td class="error-cell" title="${esc(n.last_error)}">${esc(n.last_error) || '—'}</td>
+          `;
+          tbody.appendChild(tr);
+        }
+      } catch (e) {
+        console.warn('refresh failed', e);
+      }
+    }
 
-document.getElementById("refresh").addEventListener("click", refresh);
+    document.getElementById('refresh').addEventListener('click', refresh);
 
-document.getElementById("form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const msg = document.getElementById("msg");
-  msg.textContent = "sending...";
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('msg');
+      const submitBtn = document.getElementById('submitBtn');
+      
+      msg.textContent = '⏳ Отправка...';
+      submitBtn.disabled = true;
 
-  const channel = document.getElementById("channel").value;
-  const recipient = document.getElementById("recipient").value;
-  const sendAtLocal = document.getElementById("sendAt").value;
-  const text = document.getElementById("text").value;
-  const fail = document.getElementById("fail").checked;
+      const channel = document.getElementById('channel').value;
+      const recipient = document.getElementById('recipient').value;
+      const sendAtLocal = document.getElementById('sendAt').value;
+      const text = document.getElementById('text').value;
+      const fail = document.getElementById('fail').checked;
 
-  const body = {
-    channel,
-    recipient,
-    payload: fail ? { text, fail: true } : { text },
-    send_at: isoFromLocalDatetime(sendAtLocal) || new Date().toISOString()
-  };
+      const body = {
+        channel,
+        recipient,
+        payload: fail ? { text, fail: true } : { text },
+        send_at: isoFromLocalDatetime(sendAtLocal) || new Date().toISOString()
+      };
 
-  const res = await fetch("/notify", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+      try {
+        const res = await fetch('/notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
 
-  const t = await res.text();
-  msg.textContent = `${res.status} ${t}`;
-  await refresh();
-});
+        const t = await res.text();
+        msg.textContent = res.ok ? `✅ Успех (${res.status})` : `❌ Ошибка ${res.status}: ${t}`;
+        await refresh();
+      } catch (err) {
+        msg.textContent = '❌ Сетевая ошибка';
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
 
-refresh();
-setInterval(refresh, 2000);
-</script>
+    // установить текущее время + 5 мин по умолчанию
+    const now = new Date();
+    now.setMinutes(now.getMinutes() + 5);
+    document.getElementById('sendAt').value = now.toISOString().slice(0, 16);
+
+    refresh();
+    setInterval(refresh, 2000);
+  </script>
 </body>
 </html>
