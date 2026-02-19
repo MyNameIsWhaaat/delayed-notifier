@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,36 +22,65 @@ func (a *API) Register(mux *http.ServeMux) {
 }
 
 func (a *API) handleNotify(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	switch r.Method {
+	case http.MethodPost:
+		var req store.CreateParams
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		if req.Channel == "" || req.Recipient == "" || len(req.Payload) == 0 {
+			http.Error(w, "missing fields", http.StatusBadRequest)
+			return
+		}
+		if req.SendAt.IsZero() {
+			http.Error(w, "send_at required (RFC3339)", http.StatusBadRequest)
+			return
+		}
+
+		id, err := a.store.Create(r.Context(), req)
+		if err != nil {
+			http.Error(w, "db error", http.StatusInternalServerError)
+			return
+		}
+
+		resp := map[string]any{"id": id, "status": "scheduled"}
+		writeJSON(w, http.StatusCreated, resp)
+
+	case http.MethodGet:
+		limit := 50
+		if v := r.URL.Query().Get("limit"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil {
+				limit = n
+			}
+		}
+
+		items, err := a.store.ListRecent(r.Context(), limit)
+		if err != nil {
+			http.Error(w, "db error", http.StatusInternalServerError)
+			return
+		}
+
+		// отдаём ровно тем же форматом, что GET /notify/{id}
+		out := make([]map[string]any, 0, len(items))
+		for _, n := range items {
+			out = append(out, map[string]any{
+				"id":              n.ID,
+				"status":          n.Status,
+				"channel":         n.Channel,
+				"recipient":       n.Recipient,
+				"payload":         json.RawMessage(n.Payload),
+				"send_at":         n.SendAt.Format(time.RFC3339),
+				"next_attempt_at": n.NextAttemptAt.Format(time.RFC3339),
+				"attempts":        n.Attempts,
+				"last_error":      n.LastError,
+			})
+		}
+		writeJSON(w, http.StatusOK, out)
+
+	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
 	}
-
-	var req store.CreateParams
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad json", http.StatusBadRequest)
-		return
-	}
-	if req.Channel == "" || req.Recipient == "" || len(req.Payload) == 0 {
-		http.Error(w, "missing fields", http.StatusBadRequest)
-		return
-	}
-	if req.SendAt.IsZero() {
-		http.Error(w, "send_at required (RFC3339)", http.StatusBadRequest)
-		return
-	}
-
-	id, err := a.store.Create(r.Context(), req)
-	if err != nil {
-		http.Error(w, "db error", http.StatusInternalServerError)
-		return
-	}
-
-	resp := map[string]any{
-		"id":     id,
-		"status": "scheduled",
-	}
-	writeJSON(w, http.StatusCreated, resp)
 }
 
 func (a *API) handleNotifyByID(w http.ResponseWriter, r *http.Request) {

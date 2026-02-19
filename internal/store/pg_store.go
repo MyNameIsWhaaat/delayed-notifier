@@ -195,3 +195,41 @@ func (s *PGStore) RequeueExpiredProcessing(ctx context.Context, limit int) (int6
 	}
 	return tag.RowsAffected(), nil
 }
+
+func (s *PGStore) ListRecent(ctx context.Context, limit int) ([]domain.Notification, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, status, channel, recipient, payload, send_at, next_attempt_at,
+		       attempts, last_error, created_at, updated_at, sent_at, canceled_at, processing_until
+		FROM notifications
+		ORDER BY created_at DESC
+		LIMIT $1
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []domain.Notification
+	for rows.Next() {
+		var n domain.Notification
+		var lastErr *string
+		var sentAt, canceledAt, processingUntil *time.Time
+
+		if err := rows.Scan(
+			&n.ID, &n.Status, &n.Channel, &n.Recipient, &n.Payload, &n.SendAt, &n.NextAttemptAt,
+			&n.Attempts, &lastErr, &n.CreatedAt, &n.UpdatedAt, &sentAt, &canceledAt, &processingUntil,
+		); err != nil {
+			return nil, err
+		}
+		n.LastError = lastErr
+		n.SentAt = sentAt
+		n.CanceledAt = canceledAt
+		n.ProcessingUntil = processingUntil
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}

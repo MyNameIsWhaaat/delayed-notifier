@@ -14,6 +14,7 @@ import (
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/scheduler"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/sender"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/store"
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/ui"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/worker"
 )
 
@@ -72,7 +73,7 @@ func main() {
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte(`{"status":"ok"}`))
 		})
-
+		ui.Register(mux)
 		api := httpapi.New(st)
 		api.Register(mux)
 

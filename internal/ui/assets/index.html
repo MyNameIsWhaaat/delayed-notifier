@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DelayedNotifier UI</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial; margin: 24px; }
+    .row { display: flex; gap: 16px; flex-wrap: wrap; }
+    label { display:block; font-size: 12px; opacity: .8; margin-bottom: 6px; }
+    input, select, textarea { width: 260px; padding: 8px; }
+    textarea { width: 420px; height: 80px; }
+    button { padding: 10px 14px; cursor: pointer; }
+    table { width:100%; border-collapse: collapse; margin-top: 16px; }
+    th, td { border-bottom: 1px solid #eee; padding: 8px; font-size: 13px; vertical-align: top; }
+    th { text-align: left; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    .muted { opacity: .7; }
+    .ok { color: #0a7; }
+    .bad { color: #c33; }
+  </style>
+</head>
+<body>
+  <h2>DelayedNotifier</h2>
+  <div class="muted">Создание уведомления + просмотр последних</div>
+
+  <h3>Создать уведомление</h3>
+  <form id="form">
+    <div class="row">
+      <div>
+        <label>Channel</label>
+        <select id="channel">
+          <option value="log">log</option>
+        </select>
+      </div>
+      <div>
+        <label>Recipient</label>
+        <input id="recipient" value="user1" />
+      </div>
+      <div>
+        <label>Send at (local)</label>
+        <input id="sendAt" type="datetime-local" />
+      </div>
+    </div>
+
+    <div class="row" style="margin-top:12px;">
+      <div>
+        <label>Text</label>
+        <input id="text" value="hello" />
+      </div>
+      <div style="padding-top:22px;">
+        <label style="display:flex;align-items:center;gap:8px;">
+          <input id="fail" type="checkbox" />
+          fail=true (тест retry)
+        </label>
+      </div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <button type="submit">POST /notify</button>
+      <span id="msg" class="muted"></span>
+    </div>
+  </form>
+
+  <h3 style="margin-top:24px;">Последние уведомления</h3>
+  <div class="row">
+    <button id="refresh" type="button">Обновить</button>
+    <span class="muted">Автообновление каждые 2 секунды</span>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Status</th>
+        <th>Channel / Recipient</th>
+        <th>Send at / Next attempt</th>
+        <th>Attempts</th>
+        <th>Last error</th>
+      </tr>
+    </thead>
+    <tbody id="tbody"></tbody>
+  </table>
+
+<script>
+function isoFromLocalDatetime(v) {
+  // v = "2026-02-19T13:00"
+  // -> ISO UTC
+  if (!v) return null;
+  const d = new Date(v);
+  return d.toISOString();
+}
+
+function esc(s) {
+  return String(s ?? "").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+}
+
+async function refresh() {
+  const res = await fetch("/notify?limit=50");
+  const items = await res.json();
+
+  const tbody = document.getElementById("tbody");
+  tbody.innerHTML = "";
+
+  for (const n of items) {
+    const tr = document.createElement("tr");
+    const statusClass = (n.status === "sent") ? "ok" : (n.status === "failed") ? "bad" : "";
+    tr.innerHTML = `
+      <td><code>${esc(n.id)}</code></td>
+      <td class="${statusClass}">${esc(n.status)}</td>
+      <td>${esc(n.channel)}<div class="muted">${esc(n.recipient)}</div></td>
+      <td>
+        <div>${esc(n.send_at)}</div>
+        <div class="muted">${esc(n.next_attempt_at)}</div>
+      </td>
+      <td>${esc(n.attempts)}</td>
+      <td class="muted">${esc(n.last_error)}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+document.getElementById("refresh").addEventListener("click", refresh);
+
+document.getElementById("form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById("msg");
+  msg.textContent = "sending...";
+
+  const channel = document.getElementById("channel").value;
+  const recipient = document.getElementById("recipient").value;
+  const sendAtLocal = document.getElementById("sendAt").value;
+  const text = document.getElementById("text").value;
+  const fail = document.getElementById("fail").checked;
+
+  const body = {
+    channel,
+    recipient,
+    payload: fail ? { text, fail: true } : { text },
+    send_at: isoFromLocalDatetime(sendAtLocal) || new Date().toISOString()
+  };
+
+  const res = await fetch("/notify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  const t = await res.text();
+  msg.textContent = `${res.status} ${t}`;
+  await refresh();
+});
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

@@ -26,4 +26,5 @@ type Notification struct {
 	UpdatedAt     time.Time
 	SentAt        *time.Time
 	CanceledAt    *time.Time
+	ProcessingUntil *time.Time
 }
