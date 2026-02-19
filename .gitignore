@@ -15,7 +15,6 @@ go.work.sum
 
 # Env
 .env
-.env.*
 
 # IDE
 .vscode/

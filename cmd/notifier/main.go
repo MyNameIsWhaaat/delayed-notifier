@@ -69,12 +69,14 @@ func main() {
 		smtpFrom := os.Getenv("SMTP_FROM")
 		smtpUser := os.Getenv("SMTP_USER")
 		smtpPass := os.Getenv("SMTP_PASS")
+		tgToken := os.Getenv("TELEGRAM_BOT_TOKEN")
 
 		emailS := sender.NewEmailSender(smtpHost, smtpPort, smtpFrom, smtpUser, smtpPass)
 
 		multi := sender.NewMultiSender(map[string]sender.Sender{
-			"log":   logS,
-			"email": emailS,
+			"log":      logS,
+			"email":    emailS,
+			"telegram": sender.NewTelegramSender(tgToken),
 		})
 
 		w := worker.New(st, multi)
