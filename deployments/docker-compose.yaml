@@ -1,5 +1,3 @@
-
-
 services:
   postgres:
     image: postgres:16
@@ -49,6 +47,9 @@ services:
     environment:
       DATABASE_URL: "postgres://notifier:notifier@postgres:5432/notifier?sslmode=disable"
       RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"
+      SMTP_HOST: "mailpit"
+      SMTP_PORT: "1025"
+      SMTP_FROM: "notifier@local.test"
     depends_on:
       postgres:
         condition: service_healthy
@@ -68,6 +69,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"  # web UI
+      - "1025:1025"  # SMTP
 
 volumes:
   notifier_pg:

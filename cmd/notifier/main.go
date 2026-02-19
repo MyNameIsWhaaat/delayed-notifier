@@ -62,8 +62,22 @@ func main() {
 		if err != nil {
 			log.Fatalf("consume failed: %v", err)
 		}
-		snd := sender.NewLogSender()
-		w := worker.New(st, snd)
+		logS := sender.NewLogSender()
+
+		smtpHost := os.Getenv("SMTP_HOST")
+		smtpPort := os.Getenv("SMTP_PORT")
+		smtpFrom := os.Getenv("SMTP_FROM")
+		smtpUser := os.Getenv("SMTP_USER")
+		smtpPass := os.Getenv("SMTP_PASS")
+
+		emailS := sender.NewEmailSender(smtpHost, smtpPort, smtpFrom, smtpUser, smtpPass)
+
+		multi := sender.NewMultiSender(map[string]sender.Sender{
+			"log":   logS,
+			"email": emailS,
+		})
+
+		w := worker.New(st, multi)
 		w.Run(context.Background(), msgs)
 		return
 
