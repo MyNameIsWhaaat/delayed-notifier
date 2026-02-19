@@ -56,5 +56,18 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  migrate:
+    image: migrate/migrate
+    volumes:
+      - ../migrations:/migrations
+    command: [
+      "-path", "/migrations",
+      "-database", "postgres://notifier:notifier@postgres:5432/notifier?sslmode=disable",
+      "up"
+    ]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   notifier_pg:
