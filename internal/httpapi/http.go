@@ -1,20 +1,23 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/cache"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/store"
 )
 
 type API struct {
 	store *store.PGStore
+	cache  *cache.Cache
 }
 
-func New(s *store.PGStore) *API { return &API{store: s} }
+func New(s *store.PGStore, c *cache.Cache) *API { return &API{store: s, cache: c} }
 
 func (a *API) Register(mux *http.ServeMux) {
 	mux.HandleFunc("/notify", a.handleNotify)
@@ -92,10 +95,31 @@ func (a *API) handleNotifyByID(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
+		if a.cache != nil {
+			if n, ok, err := a.cache.GetNotification(context.Background(), id); err == nil && ok {
+				resp := map[string]any{
+					"id":              n.ID,
+					"status":          n.Status,
+					"channel":         n.Channel,
+					"recipient":       n.Recipient,
+					"payload":         json.RawMessage(n.Payload),
+					"send_at":         n.SendAt.Format(time.RFC3339),
+					"next_attempt_at": n.NextAttemptAt.Format(time.RFC3339),
+					"attempts":        n.Attempts,
+					"last_error":      n.LastError,
+				}
+				writeJSON(w, http.StatusOK, resp)
+				return
+			}
+		}
+
 		n, err := a.store.Get(r.Context(), id)
 		if err != nil {
 			http.NotFound(w, r)
 			return
+		}
+		if a.cache != nil {
+			_ = a.cache.SetNotification(context.Background(), n, 24*time.Hour)
 		}
 		resp := map[string]any{
 			"id":              n.ID,

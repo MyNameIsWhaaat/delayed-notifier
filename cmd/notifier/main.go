@@ -5,10 +5,12 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/MyNameIsWhaaat/delayed-notifier/internal/cache"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/httpapi"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/queue"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/scheduler"
@@ -56,6 +58,27 @@ func main() {
 
 	st := store.NewPGStore(pool)
 
+	var cch *cache.Cache
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if redisAddr != "" {
+		redisPass := os.Getenv("REDIS_PASS")
+		db := 0
+		if v := os.Getenv("REDIS_DB"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil {
+				db = n
+			}
+		}
+		cch = cache.New(redisAddr, redisPass, db)
+		ctxp, cancelp := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := cch.Ping(ctxp); err != nil {
+			log.Printf("redis ping failed: %v", err)
+		} else {
+			log.Println("redis connected")
+		}
+		cancelp()
+		defer cch.Close()
+	}
+
 	switch mode {
 	case "worker":
 		msgs, err := rb.Consume()
@@ -86,11 +109,17 @@ func main() {
 	default:
 		mux := http.NewServeMux()
 		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+			if cch != nil {
+				if err := cch.Ping(r.Context()); err != nil {
+					http.Error(w, `{"status":"redis error"}`, http.StatusInternalServerError)
+					return
+				}
+			}
 			w.WriteHeader(http.StatusOK)
 			w.Write([]byte(`{"status":"ok"}`))
 		})
 		ui.Register(mux)
-		api := httpapi.New(st)
+		api := httpapi.New(st, cch)
 		api.Register(mux)
 
 		sch := scheduler.NewRMQ(st, rb)
