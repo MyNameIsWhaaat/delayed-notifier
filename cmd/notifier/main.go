@@ -116,7 +116,7 @@ func main() {
 				}
 			}
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"status":"ok"}`))
+			w.Write([]byte(`{"status":"ok"}`))//nolint:errcheck
 		})
 		ui.Register(mux)
 		api := httpapi.New(st, cch)

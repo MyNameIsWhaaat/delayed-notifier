@@ -14,7 +14,7 @@ import (
 
 type API struct {
 	store *store.PGStore
-	cache  *cache.Cache
+	cache *cache.Cache
 }
 
 func New(s *store.PGStore, c *cache.Cache) *API { return &API{store: s, cache: c} }
