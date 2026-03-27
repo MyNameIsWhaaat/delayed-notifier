@@ -5,23 +5,27 @@ import (
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
+	wbfrabbit "github.com/wb-go/wbf/rabbitmq"
 )
 
 const QueueName = "notify.send"
 
 type Rabbit struct {
-	conn *amqp.Connection
-	ch   *amqp.Channel
+	client *wbfrabbit.RabbitClient
+	ch     *amqp.Channel
 }
 
 func Connect(url string) (*Rabbit, error) {
-	conn, err := amqp.Dial(url)
+	client, err := wbfrabbit.NewClient(wbfrabbit.ClientConfig{
+		URL: url,
+	})
 	if err != nil {
 		return nil, err
 	}
-	ch, err := conn.Channel()
+
+	ch, err := client.GetChannel()
 	if err != nil {
-		_ = conn.Close()
+		_ = client.Close()
 		return nil, err
 	}
 
@@ -35,33 +39,42 @@ func Connect(url string) (*Rabbit, error) {
 	)
 	if err != nil {
 		_ = ch.Close()
-		_ = conn.Close()
+		_ = client.Close()
 		return nil, err
 	}
 
 	if err := ch.Qos(10, 0, false); err != nil {
 		_ = ch.Close()
-		_ = conn.Close()
+		_ = client.Close()
 		return nil, err
 	}
 
-	return &Rabbit{conn: conn, ch: ch}, nil
+	return &Rabbit{
+		client: client,
+		ch:     ch,
+	}, nil
 }
 
 func (r *Rabbit) Close() {
 	if r.ch != nil {
 		_ = r.ch.Close()
 	}
-	if r.conn != nil {
-		_ = r.conn.Close()
+	if r.client != nil {
+		_ = r.client.Close()
 	}
 }
 
 func (r *Rabbit) PublishID(ctx context.Context, id string) error {
+	ch, err := r.client.GetChannel()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ch.Close() }()
+
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	return r.ch.PublishWithContext(
+	return ch.PublishWithContext(
 		cctx,
 		"",
 		QueueName,
