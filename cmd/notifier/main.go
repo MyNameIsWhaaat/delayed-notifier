@@ -8,7 +8,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	pgxdriver "github.com/wb-go/wbf/dbpg/pgx-driver"
+	"github.com/wb-go/wbf/logger"
 	"github.com/wb-go/wbf/zlog"
 
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/cache"
@@ -31,6 +32,7 @@ type appConfig struct {
 	RedisDB   int
 
 	HTTPAddr string
+	AppEnv   string
 
 	SMTPHost string
 	SMTPPort string
@@ -49,19 +51,28 @@ func main() {
 		zlog.Logger.Fatal().Err(err).Msg("failed to load config")
 	}
 
+	appLogger, err := logger.InitLogger(
+		logger.ZerologEngine,
+		"delayed-notifier",
+		cfg.AppEnv,
+	)
+	if err != nil {
+		zlog.Logger.Fatal().Err(err).Msg("failed to init app logger")
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	// DB
-	pool, err := pgxpool.New(ctx, cfg.DBURL)
+	pg, err := pgxdriver.New(cfg.DBURL, appLogger)
 	if err != nil {
 		zlog.Logger.Fatal().Err(err).Msg("failed to connect to db")
 	}
+	defer pg.Close()
 
-	if err := pool.Ping(ctx); err != nil {
+	if err := pg.Ping(ctx); err != nil {
 		zlog.Logger.Fatal().Err(err).Msg("db ping failed")
 	}
-	defer pool.Close()
 
 	zlog.Logger.Info().Msg("database connected")
 
@@ -74,7 +85,7 @@ func main() {
 
 	zlog.Logger.Info().Msg("rabbit connected")
 
-	st := store.NewPGStore(pool)
+	st := store.NewPGStore(pg.Pool)
 
 	// Redis
 	var cch *cache.Cache
@@ -166,6 +177,7 @@ func loadConfig() (appConfig, error) {
 		RedisDB:   getEnvAsInt("REDIS_DB", 0),
 
 		HTTPAddr: getEnv("HTTP_ADDR", ":8080"),
+		AppEnv:   getEnv("APP_ENV", "dev"),
 
 		SMTPHost: os.Getenv("SMTP_HOST"),
 		SMTPPort: os.Getenv("SMTP_PORT"),
