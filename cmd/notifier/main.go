@@ -2,13 +2,14 @@ package main
 
 import (
 	"context"
-	"log"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/wb-go/wbf/zlog"
 
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/cache"
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/httpapi"
@@ -20,116 +21,194 @@ import (
 	"github.com/MyNameIsWhaaat/delayed-notifier/internal/worker"
 )
 
+type appConfig struct {
+	Mode      string
+	DBURL     string
+	RabbitURL string
+
+	RedisAddr string
+	RedisPass string
+	RedisDB   int
+
+	HTTPAddr string
+
+	SMTPHost string
+	SMTPPort string
+	SMTPFrom string
+	SMTPUser string
+	SMTPPass string
+
+	TelegramBotToken string
+}
+
 func main() {
-	mode := "api"
-	if len(os.Args) > 1 {
-		mode = os.Args[1]
+	zlog.InitConsole()
+
+	cfg, err := loadConfig()
+	if err != nil {
+		zlog.Logger.Fatal().Err(err).Msg("failed to load config")
 	}
 
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		log.Fatal("DATABASE_URL is not set")
-	}
-	rabbitURL := os.Getenv("RABBITMQ_URL")
-	if rabbitURL == "" {
-		log.Fatal("RABBITMQ_URL is not set")
-	}
-
-	// DB
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	pool, err := pgxpool.New(ctx, dbURL)
+	// DB
+	pool, err := pgxpool.New(ctx, cfg.DBURL)
 	if err != nil {
-		log.Fatalf("failed to connect to db: %v", err)
+		zlog.Logger.Fatal().Err(err).Msg("failed to connect to db")
 	}
+
 	if err := pool.Ping(ctx); err != nil {
-		log.Fatalf("db ping failed: %v", err)
+		zlog.Logger.Fatal().Err(err).Msg("db ping failed")
 	}
-	log.Println("database connected")
+	defer pool.Close()
+
+	zlog.Logger.Info().Msg("database connected")
 
 	// Rabbit
-	rb, err := queue.Connect(rabbitURL)
+	rb, err := queue.Connect(cfg.RabbitURL)
 	if err != nil {
-		log.Fatalf("rabbit connect failed: %v", err)
+		zlog.Logger.Fatal().Err(err).Msg("rabbit connect failed")
 	}
 	defer rb.Close()
-	log.Println("rabbit connected")
+
+	zlog.Logger.Info().Msg("rabbit connected")
 
 	st := store.NewPGStore(pool)
 
+	// Redis
 	var cch *cache.Cache
-	redisAddr := os.Getenv("REDIS_ADDR")
-	if redisAddr != "" {
-		redisPass := os.Getenv("REDIS_PASS")
-		db := 0
-		if v := os.Getenv("REDIS_DB"); v != "" {
-			if n, err := strconv.Atoi(v); err == nil {
-				db = n
-			}
-		}
-		cch = cache.New(redisAddr, redisPass, db)
-		ctxp, cancelp := context.WithTimeout(context.Background(), 2*time.Second)
-		if err := cch.Ping(ctxp); err != nil {
-			log.Printf("redis ping failed: %v", err)
+	if cfg.RedisAddr != "" {
+		cch = cache.New(cfg.RedisAddr, cfg.RedisPass, cfg.RedisDB)
+
+		ctxPing, cancelPing := context.WithTimeout(context.Background(), 2*time.Second)
+		if err := cch.Ping(ctxPing); err != nil {
+			zlog.Logger.Warn().Err(err).Msg("redis ping failed")
 		} else {
-			log.Println("redis connected")
+			zlog.Logger.Info().Msg("redis connected")
 		}
-		cancelp()
+		cancelPing()
+
 		defer cch.Close()
 	}
 
-	switch mode {
+	switch cfg.Mode {
 	case "worker":
-		msgs, err := rb.Consume()
-		if err != nil {
-			log.Fatalf("consume failed: %v", err)
-		}
-		logS := sender.NewLogSender()
-
-		smtpHost := os.Getenv("SMTP_HOST")
-		smtpPort := os.Getenv("SMTP_PORT")
-		smtpFrom := os.Getenv("SMTP_FROM")
-		smtpUser := os.Getenv("SMTP_USER")
-		smtpPass := os.Getenv("SMTP_PASS")
-		tgToken := os.Getenv("TELEGRAM_BOT_TOKEN")
-
-		emailS := sender.NewEmailSender(smtpHost, smtpPort, smtpFrom, smtpUser, smtpPass)
-
-		multi := sender.NewMultiSender(map[string]sender.Sender{
-			"log":      logS,
-			"email":    emailS,
-			"telegram": sender.NewTelegramSender(tgToken),
-		})
-
-		w := worker.New(st, multi)
-		w.Run(context.Background(), msgs)
-		return
-
+		runWorker(st, rb, cfg)
 	default:
-		mux := http.NewServeMux()
-		mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-			if cch != nil {
-				if err := cch.Ping(r.Context()); err != nil {
-					http.Error(w, `{"status":"redis error"}`, http.StatusInternalServerError)
-					return
-				}
-			}
-			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(`{"status":"ok"}`))//nolint:errcheck
-		})
-		ui.Register(mux)
-		api := httpapi.New(st, cch)
-		api.Register(mux)
-
-		sch := scheduler.NewRMQ(st, rb)
-		go sch.Run(context.Background())
-
-		addr := os.Getenv("HTTP_ADDR")
-		if addr == "" {
-			addr = ":8080"
-		}
-		log.Printf("server started at %s", addr)
-		log.Fatal(http.ListenAndServe(addr, mux))
+		runAPI(st, rb, cch, cfg)
 	}
+}
+
+func runWorker(st *store.PGStore, rb *queue.Rabbit, cfg appConfig) {
+	msgs, err := rb.Consume()
+	if err != nil {
+		zlog.Logger.Fatal().Err(err).Msg("consume failed")
+	}
+
+	logS := sender.NewLogSender()
+	emailS := sender.NewEmailSender(
+		cfg.SMTPHost,
+		cfg.SMTPPort,
+		cfg.SMTPFrom,
+		cfg.SMTPUser,
+		cfg.SMTPPass,
+	)
+
+	multi := sender.NewMultiSender(map[string]sender.Sender{
+		"log":      logS,
+		"email":    emailS,
+		"telegram": sender.NewTelegramSender(cfg.TelegramBotToken),
+	})
+
+	w := worker.New(st, multi)
+	w.Run(context.Background(), msgs)
+}
+
+func runAPI(st *store.PGStore, rb *queue.Rabbit, cch *cache.Cache, cfg appConfig) {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if cch != nil {
+			if err := cch.Ping(r.Context()); err != nil {
+				http.Error(w, `{"status":"redis error"}`, http.StatusInternalServerError)
+				return
+			}
+		}
+
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+
+	ui.Register(mux)
+
+	api := httpapi.New(st, cch)
+	api.Register(mux)
+
+	sch := scheduler.NewRMQ(st, rb)
+	go sch.Run(context.Background())
+
+	zlog.Logger.Info().Str("addr", cfg.HTTPAddr).Msg("server started")
+
+	if err := http.ListenAndServe(cfg.HTTPAddr, mux); err != nil {
+		zlog.Logger.Fatal().Err(err).Msg("http server stopped")
+	}
+}
+
+func loadConfig() (appConfig, error) {
+	cfg := appConfig{
+		Mode:      getEnv("APP_MODE", "api"),
+		DBURL:     os.Getenv("DATABASE_URL"),
+		RabbitURL: os.Getenv("RABBITMQ_URL"),
+
+		RedisAddr: os.Getenv("REDIS_ADDR"),
+		RedisPass: os.Getenv("REDIS_PASS"),
+		RedisDB:   getEnvAsInt("REDIS_DB", 0),
+
+		HTTPAddr: getEnv("HTTP_ADDR", ":8080"),
+
+		SMTPHost: os.Getenv("SMTP_HOST"),
+		SMTPPort: os.Getenv("SMTP_PORT"),
+		SMTPFrom: os.Getenv("SMTP_FROM"),
+		SMTPUser: os.Getenv("SMTP_USER"),
+		SMTPPass: os.Getenv("SMTP_PASS"),
+
+		TelegramBotToken: os.Getenv("TELEGRAM_BOT_TOKEN"),
+	}
+
+	if len(os.Args) > 1 {
+		cfg.Mode = os.Args[1]
+	}
+
+	if cfg.DBURL == "" {
+		return appConfig{}, fmt.Errorf("DATABASE_URL is not set")
+	}
+
+	if cfg.RabbitURL == "" {
+		return appConfig{}, fmt.Errorf("RABBITMQ_URL is not set")
+	}
+
+	return cfg, nil
+}
+
+func getEnv(key, fallback string) string {
+	val := os.Getenv(key)
+	if val == "" {
+		return fallback
+	}
+	return val
+}
+
+func getEnvAsInt(key string, fallback int) int {
+	val := os.Getenv(key)
+	if val == "" {
+		return fallback
+	}
+
+	n, err := strconv.Atoi(val)
+	if err != nil {
+		return fallback
+	}
+
+	return n
 }
