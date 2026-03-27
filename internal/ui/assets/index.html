@@ -516,7 +516,6 @@
       }
     });
 
-    // установить текущее время + 5 мин по умолчанию
     const now = new Date();
     now.setMinutes(now.getMinutes() + 5);
     document.getElementById('sendAt').value = now.toISOString().slice(0, 16);

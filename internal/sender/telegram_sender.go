@@ -41,16 +41,14 @@ func (s *TelegramSender) Send(ctx context.Context, n domain.Notification) error 
 	}
 	b, _ := json.Marshal(body)
 
-	// ПРОВЕРЯЕМ ТОКЕН (первые символы для безопасности)
 	tokenPreview := s.token
 	if len(tokenPreview) > 10 {
 		tokenPreview = tokenPreview[:10] + "..."
 	}
 	fmt.Printf("Token length: %d, preview: %s\n", len(s.token), tokenPreview)
 
-	// Формируем URL правильно
 	url := fmt.Sprintf("https://api.telegram.org/bot%s/sendMessage", s.token)
-	fmt.Println("Full URL:", url) // ПОЛНЫЙ URL для проверки
+	fmt.Println("Full URL:", url)
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
 	if err != nil {
@@ -64,7 +62,6 @@ func (s *TelegramSender) Send(ctx context.Context, n domain.Notification) error 
 	}
 	defer resp.Body.Close()
 
-	// Читаем ответ от Telegram
 	bodyBytes, _ := io.ReadAll(resp.Body)
 	fmt.Println("Telegram response status:", resp.Status)
 	fmt.Println("Telegram response body:", string(bodyBytes))

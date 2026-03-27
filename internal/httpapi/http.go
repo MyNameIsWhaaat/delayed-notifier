@@ -64,7 +64,6 @@ func (a *API) handleNotify(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		// отдаём ровно тем же форматом, что GET /notify/{id}
 		out := make([]map[string]any, 0, len(items))
 		for _, n := range items {
 			out = append(out, map[string]any{
